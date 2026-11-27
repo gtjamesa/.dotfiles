@@ -26,18 +26,20 @@ Fetch each candidate's state, assignees, labels, dependencies, body and comments
 
 Read the seams each brief names: its **Key interfaces**, or for a ticket, the types, endpoints and subsystems in What to build and Acceptance criteria. Issues naming the same type, class, endpoint group or subsystem share a **lane**; when overlap is unclear, share the lane. Each lane runs one issue at a time; lanes run in parallel. Order within a lane: priority-labelled issues first, then by number.
 
-Give each issue a **slot**: a distinct integer from 1, used wherever the repo's worktree docs need a per-checkout value (test DB token, port).
+Give each issue a **slot**: a distinct integer, used wherever the repo's worktree docs need a per-checkout value (test DB token, port). Take slots from the range those docs give, else from 1.
+
+Each issue's **base** is the branch its brief says to build on, else `main`.
 
 ## 3. Implement
 
 For the head of each lane, in the order of step 2:
 
 1. **Claim late.** Re-fetch the assignees immediately before claiming. If someone else holds it, record it as skipped and move to the lane's next issue. Otherwise claim it.
-2. Spawn a **background implementer** subagent. Point it at [`IMPLEMENTER.md`](IMPLEMENTER.md) in this skill's base directory (absolute path) and give it: issue number, branch `<type>/<n>-<slug>` (`fix` for a bug, `feat` for an enhancement), worktree name `<n>-<slug>`, slot, and the PR number of the lane's previous issue, if any.
+2. Spawn a **background implementer** subagent. Point it at [`IMPLEMENTER.md`](IMPLEMENTER.md) in this skill's base directory (absolute path) and give it: issue number, branch `<type>/<n>-<slug>` (`fix` for a bug, `feat` for an enhancement), worktree name `<n>-<slug>`, slot, base, and the PR number of the lane's previous issue, if any.
 
 ## 4. Review
 
-When an implementer reports a PR, spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/main`. Send the findings to the implementer (SendMessage). One round; the points it declines are the issue's **open review points**.
+When an implementer reports a PR, spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage). One round; the points it declines are the issue's **open review points**.
 
 Then start the lane's next issue at step 3.
 
