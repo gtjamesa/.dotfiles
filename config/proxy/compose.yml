@@ -1,0 +1,28 @@
+# Shared dev reverse proxy: routes Host headers on :80 to containers labelled traefik.enable=true on the `proxy` network.
+# Dashboard: http://traefik.localhost
+name: proxy
+
+services:
+  traefik:
+    image: traefik:v3
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedByDefault=false
+      - --providers.docker.network=proxy
+      - --entrypoints.web.address=:80
+      - --api.dashboard=true
+    ports:
+      - "127.0.0.1:80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.dashboard.rule=Host(`traefik.localhost`)
+      - traefik.http.routers.dashboard.service=api@internal
+    restart: unless-stopped
+
+networks:
+  proxy:
+    name: proxy

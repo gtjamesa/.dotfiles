@@ -332,6 +332,10 @@ EOF
     # docker-compose binary that used to live at this path.
     sudo ln -sf "$HOME/.dotfiles/install/docker-compose" /usr/local/bin/docker-compose
 
+    # Shared dev reverse proxy (Traefik on 127.0.0.1:80); start with `docker compose up -d` in ~/sites/proxy
+    mkdir -p "$HOME/sites/proxy"
+    symlink_file "$HOME/.dotfiles/config/proxy/compose.yml" "$HOME/sites/proxy/compose.yml"
+
     # Enable docker at startup and add user to group
     sudo systemctl start docker
     sudo systemctl enable docker
