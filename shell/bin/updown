@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""updown — watch hosts and report when they go offline and come back.
+
+  updown 192.168.40.3                    ICMP ping
+  updown 192.168.40.3:8006               TCP connect to a port
+  updown pve=192.168.40.3 nas.lan:22     several targets, optional labels
+  updown --wait pve && ssh pve           exit once it has gone down and come back
+"""
+from __future__ import annotations
+
+import argparse
+import errno
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+
+MACOS = sys.platform == "darwin"
+RED, GREEN, YELLOW, DIM = "31", "32", "33", "2"
+
+
+@dataclass
+class Target:
+    name: str
+    host: str
+    port: int | None = None
+    online: bool | None = None  # None until the first verdict
+    since: float = 0  # when the current state began
+    detail: str = ""  # latency when online, failure reason when offline
+    fails: int = 0
+    first_fail: float = 0
+    started: float = 0
+    outages: list[float] = field(default_factory=list)  # finished ones only
+    changes: int = 0
+
+    def update(self, ok: bool, detail: str, at: float, max_fails: int) -> float | None:
+        """Apply a check result. Returns how long the previous state lasted if
+        the state changed (0 for the first verdict), otherwise None."""
+        self.started = self.started or at
+        if ok:
+            self.fails = 0
+        else:
+            self.fails += 1
+            if self.fails == 1:
+                self.first_fail = at
+            if self.fails < max_fails and self.online is not False:
+                return None
+        self.detail = detail
+        if ok == self.online:
+            return None
+
+        # Offline is backdated to the first failed check
+        at = at if ok else self.first_fail
+        lasted = 0.0
+        if self.online is not None:
+            lasted = at - self.since
+            self.changes += 1
+            if ok:
+                self.outages.append(lasted)
+        self.online, self.since = ok, at
+        return lasted
+
+    @property
+    def cycled(self) -> bool:
+        """Online now, having been seen offline."""
+        return self.online is True and bool(self.outages)
+
+
+def parse_target(spec: str) -> Target:
+    label, eq, address = spec.rpartition("=")
+    host, port = address, None
+    if m := re.fullmatch(r"\[(.+)\](?::(.*))?", address):
+        host, port = m[1], m[2]
+    elif address.count(":") == 1:  # more than one colon is a bare IPv6 address
+        host, port = address.split(":")
+    if not host or (eq and not label):
+        raise argparse.ArgumentTypeError(f"invalid target '{spec}'")
+    if port is not None and not (re.fullmatch(r"[0-9]{1,5}", port) and 0 < int(port) < 65536):
+        raise argparse.ArgumentTypeError(f"invalid port in '{spec}'")
+    return Target(label or address, host, int(port) if port else None)
+
+
+def fmt_duration(seconds: float) -> str:
+    s = max(0, int(seconds))
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m {s % 60}s"
+    if s < 86400:
+        return f"{s // 3600}h {s % 3600 // 60}m"
+    return f"{s // 86400}d {s % 86400 // 3600}h"
+
+
+def fmt_latency(ms: float) -> str:
+    return f"{ms:.1f}ms" if ms < 10 else f"{ms:.0f}ms"
+
+
+def check_icmp(host: str, timeout: float) -> tuple[bool, str]:
+    family, *_, addr = socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM)[0]
+    if MACOS and family == socket.AF_INET6:
+        cmd = ["ping6", "-n", "-c1", addr[0]]  # has no -W
+    else:
+        # -W is milliseconds on macOS, seconds on Linux
+        wait = str(int(timeout * 1000)) if MACOS else str(timeout)
+        cmd = ["ping", "-n", "-c1", "-W", wait, addr[0]]
+    # Own session, so Ctrl-C doesn't reach ping and look like a failure
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       timeout=timeout + 0.5, env={**os.environ, "LC_ALL": "C"},
+                       start_new_session=True)
+    if r.returncode == 0:
+        m = re.search(r"time[=<]([\d.]+)", r.stdout)
+        return True, fmt_latency(float(m[1])) if m else ""
+    return False, "unreachable" if "unreachable" in r.stdout.lower() else "timeout"
+
+
+def check_tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
+    start = time.monotonic()
+    with socket.create_connection((host, port), timeout):
+        return True, fmt_latency((time.monotonic() - start) * 1000)
+
+
+def check(t: Target, timeout: float) -> tuple[bool, str]:
+    try:
+        return check_tcp(t.host, t.port, timeout) if t.port else check_icmp(t.host, timeout)
+    except (socket.gaierror, UnicodeError):
+        return False, "dns"
+    except (socket.timeout, subprocess.TimeoutExpired):
+        return False, "timeout"
+    except ConnectionRefusedError:
+        return False, "refused"
+    except OSError as e:
+        if e.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH):
+            return False, "unreachable"
+        return False, e.strerror or "error"
+
+
+def poll(t: Target, results: queue.Queue, interval: float, timeout: float) -> None:
+    while True:
+        at = time.time()
+        results.put((t, *check(t, timeout), at))
+        time.sleep(max(0, interval - (time.time() - at)))
+
+
+def notify(title: str, body: str) -> None:
+    if MACOS:
+        cmd = ["osascript", "-e", "on run argv",
+               "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+               "-e", "end run", title, body]
+    else:
+        cmd = ["notify-send", "-a", "updown", "--", title, body]
+    threading.Thread(target=subprocess.run, args=(cmd,), daemon=True,
+                     kwargs={"stderr": subprocess.DEVNULL}).start()
+
+
+class Screen:
+    """Event log, with a status block pinned below it when on a terminal."""
+
+    def __init__(self, targets: list[Target]):
+        self.targets = targets
+        self.live = sys.stdout.isatty()
+        self.colour = self.live and not os.environ.get("NO_COLOR")
+        self.width = max(len(t.name) for t in targets)
+        self.day = time.strftime("%F")
+        self.drawn = 0  # status lines currently on screen
+
+    def paint(self, code: str, text: str) -> str:
+        return f"\033[{code}m{text}\033[0m" if self.colour else text
+
+    def row(self, t: Target, icon: str, detail: str) -> str:
+        if t.online is None:
+            return f"{self.paint(YELLOW, '●')} {t.name:<{self.width}}  {self.paint(DIM, 'checking…')}"
+        code, state = (GREEN, "online") if t.online else (RED, "offline")
+        return f"{self.paint(code, icon)} {t.name:<{self.width}}  {self.paint(code, f'{state:<7}')}  {detail}"
+
+    def event(self, t: Target, lasted: float) -> None:
+        icon, detail = "●", t.detail
+        if t.changes:
+            icon = "▲" if t.online else "▼"
+            detail += f" · was {'down' if t.online else 'up'} {fmt_duration(lasted)}"
+        lines = []
+        when = time.localtime(t.since)
+        if (day := time.strftime("%F", when)) > self.day:
+            self.day = day
+            lines.append(self.paint(DIM, f"── {day} ──"))
+        lines.append(f"{self.paint(DIM, time.strftime('%T', when))}  {self.row(t, icon, detail)}")
+        self.draw(lines)
+
+    def draw(self, log: list[str] = [], status: bool = True) -> None:
+        out = ""
+        if self.drawn:
+            out = f"\r\033[{self.drawn}A\033[J"
+            self.drawn = 0
+        out += "".join(f"{line}\n" for line in log)
+        if self.live and status:
+            cols, rows = shutil.get_terminal_size()
+            now = time.time()
+            block = [self.paint(DIM, "─" * min(cols, 60))]
+            for t in self.targets[:max(1, rows - 3)]:
+                age = self.paint(DIM, f"for {fmt_duration(now - t.since)}")
+                block.append(self.row(t, "●", f"{t.detail:<11}  {age}"))
+            # Autowrap off: a wrapped line would break the cursor-up count
+            out += "\033[?7l" + "".join(f"{line}\n" for line in block) + "\033[?7h"
+            self.drawn = len(block)
+        if out:
+            sys.stdout.write(out)
+            sys.stdout.flush()
+
+    def recap(self) -> None:
+        if not any(t.changes for t in self.targets):
+            return
+        now = time.time()
+        lines = [""]
+        for t in self.targets:
+            if t.online is None:
+                continue
+            downs = t.outages + ([] if t.online else [now - t.since])
+            up = 100 * (1 - sum(downs) / max(now - t.started, 0.001))
+            text = f"{t.name:<{self.width}}  {max(0, up):5.1f}% up"
+            if downs:
+                text += (f"  {len(downs)} outage{'s' * (len(downs) > 1)}"
+                         f" · down {fmt_duration(sum(downs))} · longest {fmt_duration(max(downs))}")
+            lines.append(text)
+        self.draw(lines, status=False)
+
+
+def positive(value: str) -> float:
+    if not 0 < (n := float(value)) < 86400:
+        raise ValueError
+    return n
+
+
+def count(value: str) -> int:
+    if (n := int(value)) < 1:
+        raise ValueError
+    return n
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="updown", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("targets", nargs="+", type=parse_target, metavar="[label=]host[:port]")
+    p.add_argument("-w", "--wait", action="store_true",
+                   help="exit 0 once every target has been offline and is back online")
+    p.add_argument("-n", "--notify", action="store_true", help="desktop notification on each change")
+    p.add_argument("--interval", type=positive, default=1, metavar="SEC", help="time between checks (default 1)")
+    p.add_argument("--timeout", type=positive, default=1, metavar="SEC", help="time allowed per check (default 1)")
+    p.add_argument("--fails", type=count, default=2, metavar="N",
+                   help="consecutive failures before offline (default 2)")
+    args = p.parse_args()
+    if not all(t.port for t in args.targets) and not shutil.which("ping"):
+        p.error("ping not found")
+    if args.notify and not shutil.which("osascript" if MACOS else "notify-send"):
+        p.error("no desktop notifier found")
+    return args
+
+
+def main() -> int:
+    args = parse_args()
+    screen = Screen(args.targets)
+    results: queue.Queue = queue.Queue()
+    for t in args.targets:
+        threading.Thread(target=poll, args=(t, results, args.interval, args.timeout), daemon=True).start()
+
+    try:
+        while True:
+            screen.draw()
+            try:
+                t, ok, detail, at = results.get(timeout=1)
+            except queue.Empty:
+                continue
+            lasted = t.update(ok, detail, at, args.fails)
+            if lasted is None:
+                continue
+            screen.event(t, lasted)
+            if args.notify and t.changes:
+                state, previous = ("online", "down") if t.online else ("offline", "up")
+                notify(f"{t.name} is {state}", f"was {previous} {fmt_duration(lasted)}")
+            if args.wait and all(t.cycled for t in args.targets):
+                screen.draw(status=False)
+                return 0
+    except KeyboardInterrupt:
+        screen.draw(status=False)
+        screen.recap()
+        return 130 if args.wait else 0  # so `updown --wait x && …` stops
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except BrokenPipeError:  # eg Ctrl-C killed `| tee` first
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)

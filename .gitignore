@@ -9,3 +9,5 @@ ai/.agents/skills/
 test.txt
 dotfiles_bootstrap
 .idea
+__pycache__/
+.pytest_cache/

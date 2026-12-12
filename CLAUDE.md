@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Personal dotfiles (Linux/macOS, WSL2-aware). Pure shell — no build/lint/test. Validate by sourcing into a live shell (`source ~/.zshrc`).
+Personal dotfiles (Linux/macOS, WSL2-aware). Mostly shell — no build/lint. Validate by sourcing into a live shell (`source ~/.zshrc`). Python utilities have tests: `uv run --with pytest pytest tests`.
 
 ## Architecture
 
