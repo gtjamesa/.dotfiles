@@ -12,6 +12,7 @@ Capture what was just figured out into James's Obsidian Knowledgebase — a pers
 ### 1. Resolve the Knowledgebase path
 - If `~/.obsidian-notes` exists, read it — its trimmed contents are the Notes vault path. Otherwise use `~/Documents/Notes`.
 - Append `/Knowledgebase`, expand `~`, and confirm the directory exists before writing.
+- Read `CLAUDE.md` in the vault root, if present, and follow it for every write.
 
 ### 2. Distill what to capture
 Pull the durable, reference-worthy facts from the conversation (or what James dictates): commands that worked, final configs, gotchas, decisions and their *why*. Drop dead ends, conversational scaffolding, and anything trivially reproducible. If it's unclear what he wants saved, ask.
