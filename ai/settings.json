@@ -75,13 +75,52 @@
     "laravel-simplifier@laravel": true,
     "code-simplifier@claude-plugins-official": true
   },
-  "effortLevel": "xhigh",
+  "extraKnownMarketplaces": {
+    "unifi-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "sirkirby/unifi-mcp"
+      }
+    }
+  },
   "modelSettings": {
-    "claude-fable-5-1": {
+    "claude-fable-5-2": {
       "effortLevel": "high"
     },
     "claude-opus-5-5": {
       "effortLevel": "high"
+    }
+  },
+  "pluginConfigs": {
+    "unifi-network@unifi-plugins": {
+      "options": {
+        "host": "192.168.0.1",
+        "username": "claude",
+        "password_file": "/home/james/.config/unifi-mcp/password",
+        "verify_ssl": false,
+        "policy_create": false,
+        "policy_update": true,
+        "policy_delete": false,
+        "permission_mode": "confirm",
+        "registration_mode": "lazy",
+        "api_key_file": "/home/james/.config/unifi-mcp/api-key",
+        "ssl_fingerprint": "4C:AC:8B:30:C6:03:1D:C5:F7:17:34:9D:CC:F4:E5:74:E4:35:DF:4F:A3:DA:95:83:4F:05:23:ED:1E:AC:D8:6E"
+      }
+    },
+    "unifi-protect@unifi-plugins": {
+      "options": {
+        "host": "192.168.0.1",
+        "username": "claude",
+        "password_file": "/home/james/.config/unifi-mcp/password",
+        "api_key_file": "/home/james/.config/unifi-mcp/api-key",
+        "verify_ssl": false,
+        "policy_create": false,
+        "policy_update": false,
+        "policy_delete": false,
+        "permission_mode": "confirm",
+        "registration_mode": "lazy",
+        "ssl_fingerprint": "4C:AC:8B:30:C6:03:1D:C5:F7:17:34:9D:CC:F4:E5:74:E4:35:DF:4F:A3:DA:95:83:4F:05:23:ED:1E:AC:D8:6E"
+      }
     }
   },
   "tui": "fullscreen",
