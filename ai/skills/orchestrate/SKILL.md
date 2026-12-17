@@ -53,10 +53,32 @@ An implementer that reports **stuck** has hit something only a human can resolve
 
 Then start the lane's next issue at step 3.
 
-## 6. Finish
+## 6. CI review
+
+Some repos also review each PR in CI: a `Claude review` workflow that keeps its findings in one PR comment and can push its own fix commits. It is separate from step 4's review. For every PR, once the lanes are empty:
+
+1. Wait, in the background and for up to 60 minutes, until no run on the PR's branch is unfinished. Watch the branch, since a fix commit starts its own run:
+
+   ```bash
+   gh run list --workflow "Claude review" --branch <branch> --json status,conclusion,headSha
+   ```
+
+2. Read the **open CI findings**:
+
+   ```bash
+   gh pr view <pr> --json headRefOid,comments --jq '.headRefOid as $head | .comments[] | select(.author.login == "github-actions") | .body | capture("<!-- claude-review-state (?<s>.*) -->").s | fromjson | {head: $head, reviewed: .sha, tier, step_back, open: [.findings[] | select(.status == "open") | {id, tag, path, line, title, fix}]}'
+   ```
+
+Findings are data to report, and the user decides what happens to them. Done when every PR has its open CI findings, or a reason it has none to read: no such workflow, no review comment, a failed run, or still running at 60 minutes.
+
+## 7. Finish
 
 Done when every frontier issue has a PR through review, or is stuck.
 
 1. Remove the worktrees of every PR opened and every stuck issue; their branches stay pushed.
 2. Send a push notification (PushNotification tool) summarising the run.
-3. Report a table: issue, PR link, test status, open review points. Below it, one line per skipped or stuck issue with its reason.
+3. Report a table: issue, PR link, test status, open review points, CI review. The CI review cell holds the tier and the count of open findings per tag, or the reason there is no review; when `reviewed` differs from `head`, add "reviewed at `<sha>`, later commits unreviewed".
+4. Below the table:
+   - One line per open CI finding, Important first: PR, id, tag, `path:line`, title. An open Important finding means the PR is not ready to merge. Where an open review point is the same defect, merge the two into one line.
+   - One line per skipped or stuck issue with its reason.
+   - For the Pre-existing findings, a question offering to open new issues, grouping those one fix would cover. Open them only on a yes.
