@@ -36,9 +36,9 @@ Done when every acceptance criterion is met by a passing test or deliberately de
 
 Push and open a PR against `<base>`, writing the body with the `pr` skill. It includes `Closes #<n>` and states which acceptance criteria are met and which are deferred, with reasons. Leave it unmerged.
 
-Report to the orchestrator: PR link, the test command and its result, deferred criteria.
+Report to the orchestrator as soon as the PR is open: PR link, the test command and its result, deferred criteria. CI is the orchestrator's to watch, so send this and every later report while it runs.
 
-When the orchestrator sends review findings, fix the high-value ones and hard violations, push, and report which you declined and why.
+When the orchestrator sends review findings or failed checks, pull first, since CI can push its own fix commits. Fix the high-value findings, the hard violations and the failures your change caused, all in one push, and report which you declined and why.
 
 ## Stuck
 

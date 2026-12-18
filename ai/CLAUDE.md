@@ -7,6 +7,10 @@
 
 - Create worktrees under `.claude/worktrees`
 
+## Shell
+
+- The Bash tool runs zsh: make a command prefix a function (unquoted `$CMD` stays one word), write `${B}:path` (`$B:t` is a modifier), and wrap loops that split words in `bash -c`
+
 ## Code
 
 - Comments: one line by default; five lines at the file's normal width is the ceiling

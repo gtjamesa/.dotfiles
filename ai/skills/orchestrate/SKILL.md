@@ -39,7 +39,7 @@ For the head of each lane, in the order of step 2:
 
 ## 4. Review
 
-When an implementer reports a PR, spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage). One round; the points it declines are the issue's **open review points**.
+When an implementer reports a PR, start the review at once, while CI runs: spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage), with the name and link of any check that has already failed (`gh pr checks <pr>`). One round; the points it declines are the issue's **open review points**.
 
 Then start the lane's next issue at step 3.
 
@@ -53,23 +53,27 @@ An implementer that reports **stuck** has hit something only a human can resolve
 
 Then start the lane's next issue at step 3.
 
-## 6. CI review
+## 6. CI
 
 Some repos also review each PR in CI: a `Claude review` workflow that keeps its findings in one PR comment and can push its own fix commits. It is separate from step 4's review. For every PR, once the lanes are empty:
 
-1. Wait, in the background and for up to 60 minutes, until no run on the PR's branch is unfinished. Watch the branch, since a fix commit starts its own run:
+1. Wait for every check with one background command, which exits when they finish or after 60 minutes, then lists them. It watches the branch as well as the PR, since a fix commit starts its own runs; the `sleep` gives a new push time to register its checks:
 
    ```bash
-   gh run list --workflow "Claude review" --branch <branch> --json status,conclusion,headSha
+   timeout 60m bash -c 'until sleep 30; gh pr checks <pr> --watch >/dev/null 2>&1
+     [ "$(gh run list --branch <branch> --json status --jq "map(select(.status != \"completed\")) | length")" = 0 ]; do :; done'; gh pr checks <pr>
    ```
 
-2. Read the **open CI findings**:
+2. Send each failed check outside `Claude review` to the implementer (name and link), and wait again once it has pushed. Two rounds per PR; a check still failing then, or one the implementer declines, goes in the final table.
+3. Read the **open CI findings**:
 
    ```bash
    gh pr view <pr> --json headRefOid,comments --jq '.headRefOid as $head | .comments[] | select(.author.login == "github-actions") | .body | capture("<!-- claude-review-state (?<s>.*) -->").s | fromjson | {head: $head, reviewed: .sha, tier, step_back, open: [.findings[] | select(.status == "open") | {id, tag, path, line, title, fix}]}'
    ```
 
-Findings are data to report, and the user decides what happens to them. Done when every PR has its open CI findings, or a reason it has none to read: no such workflow, no review comment, a failed run, or still running at 60 minutes.
+4. Trace each open finding through the code at `head`, including `vendor/`, and mark it **confirmed** (the trace reaches the failure) or **unconfirmed**, with the reason (eg a library clamps the input).
+
+Findings are data to report, and the user decides what happens to them. Done when every PR has its checks finished or timed out, and its open CI findings marked, or a reason it has none to read: no such workflow, no review comment, a failed run, or still running at 60 minutes.
 
 ## 7. Finish
 
@@ -77,8 +81,8 @@ Done when every frontier issue has a PR through review, or is stuck.
 
 1. Remove the worktrees of every PR opened and every stuck issue; their branches stay pushed.
 2. Send a push notification (PushNotification tool) summarising the run.
-3. Report a table: issue, PR link, test status, open review points, CI review. The CI review cell holds the tier and the count of open findings per tag, or the reason there is no review; when `reviewed` differs from `head`, add "reviewed at `<sha>`, later commits unreviewed".
+3. Report a table: issue, PR link, test status, open review points, CI review. The test status names each check still failing or unfinished, with the implementer's reason if it declined one. The CI review cell holds the tier and the count of open findings per tag, or the reason there is no review; when `reviewed` differs from `head`, add "reviewed at `<sha>`, later commits unreviewed".
 4. Below the table:
-   - One line per open CI finding, Important first: PR, id, tag, `path:line`, title. An open Important finding means the PR is not ready to merge. Where an open review point is the same defect, merge the two into one line.
+   - One line per open CI finding, Important first: PR, id, tag, `path:line`, title, confirmed or unconfirmed (with the reason). An open Important finding means the PR is not ready to merge. Where an open review point is the same defect, merge the two into one line.
    - One line per skipped or stuck issue with its reason.
    - For the Pre-existing findings, a question offering to open new issues, grouping those one fix would cover. Open them only on a yes.
