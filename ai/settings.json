@@ -64,6 +64,15 @@
             "command": "python3 \"$HOME/.dotfiles/ai/hooks/comment-ceiling.py\""
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.dotfiles/ai/hooks/stash-guard.py\""
+          }
+        ]
       }
     ]
   },
