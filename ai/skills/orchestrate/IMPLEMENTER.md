@@ -34,7 +34,7 @@ Done when every acceptance criterion is met by a passing test or deliberately de
 
 ## 4. PR
 
-Push and open a PR against `<base>`, writing the body with the `pr` skill. It includes `Closes #<n>` and states which acceptance criteria are met and which are deferred, with reasons. Leave it unmerged.
+Push and open a draft PR against `<base>`, writing the body with the `pr` skill. It includes `Closes #<n>` and states which acceptance criteria are met and which are deferred, with reasons. Leave it unmerged and in draft; the orchestrator marks it ready.
 
 Report to the orchestrator as soon as the PR is open: PR link, the test command and its result, deferred criteria. CI is the orchestrator's to watch, so send this and every later report while it runs.
 
