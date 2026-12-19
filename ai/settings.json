@@ -82,7 +82,8 @@
     "typescript-lsp@claude-plugins-official": true,
     "php-lsp@claude-plugins-official": true,
     "laravel-simplifier@laravel": true,
-    "code-simplifier@claude-plugins-official": true
+    "code-simplifier@claude-plugins-official": true,
+    "reviewer@ge-tracker": true
   },
   "extraKnownMarketplaces": {
     "unifi-plugins": {
@@ -90,6 +91,13 @@
         "source": "github",
         "repo": "sirkirby/unifi-mcp"
       }
+    },
+    "ge-tracker": {
+      "source": {
+        "source": "github",
+        "repo": "ge-tracker/automations"
+      },
+      "autoUpdate": true
     }
   },
   "modelSettings": {
