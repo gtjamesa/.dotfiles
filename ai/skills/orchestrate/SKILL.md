@@ -39,9 +39,9 @@ For the head of each lane, in the order of step 2:
 
 ## 4. Review
 
-When an implementer reports a PR, start the review at once, while CI runs: spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage), with the name and link of any check that has already failed (`gh pr checks <pr>`). One round; the points it declines are the issue's **open review points**.
+When an implementer reports a PR, start the review at once: spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage), with the name and link of any check that has already failed (`gh pr checks <pr>`); where CI skips drafts, they show as skipped until the PR is marked ready. One round; the points it declines are the issue's **open review points**.
 
-Once the implementer has pushed its fixes, or there is nothing to push (no findings, or all declined), mark the PR ready: `gh pr ready <pr>`. CI's `Claude review` skips drafts and leaves its findings unfixed after a person's push, so marking ready is what starts it on the finished code with its fixes on.
+Once the implementer has pushed its fixes, or there is nothing to push (no findings, or all declined), mark the PR ready: `gh pr ready <pr>`. Marking ready is what starts CI on the finished code: repos can skip every check on a draft, and `Claude review` also leaves its findings unfixed after a person's push.
 
 Then start the lane's next issue at step 3.
 
@@ -66,7 +66,7 @@ Some repos also review each PR in CI: a `Claude review` workflow that keeps its 
      [ "$(gh run list --branch <branch> --json status --jq "map(select(.status != \"completed\")) | length")" = 0 ]; do :; done'; gh pr checks <pr>
    ```
 
-2. For failed checks outside `Claude review`, return the PR to draft (`gh pr ready <pr> --undo`), then send them to the implementer (name and link). Once it has pushed or declined them all, mark the PR ready again, as in step 4, and wait again if it pushed. Two rounds per PR; a check still failing then, or one the implementer declines, goes in the final table.
+2. For failed checks outside `Claude review`, return the PR to draft (`gh pr ready <pr> --undo`), then send them to the implementer (name and link). Once it has pushed or declined them all, mark the PR ready again, as in step 4, and wait again, since marking ready starts the checks afresh. Two rounds per PR; a check still failing then, or one the implementer declines, goes in the final table.
 3. Read the **open CI findings**:
 
    ```bash
