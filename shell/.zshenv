@@ -4,3 +4,6 @@
 
 typeset -U path PATH
 [ -f ~/.dotfiles/shell/exports ] && source ~/.dotfiles/shell/exports
+
+# macOS sets no locale for SSH logins, so tmux renders non-ASCII as "_". Linux uses /etc/locale.conf.
+if [[ $OSTYPE == darwin* ]]; then export LANG="${LANG:-en_GB.UTF-8}"; fi
