@@ -74,6 +74,17 @@
           }
         ]
       }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.dotfiles/ai/hooks/desktop-notify.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   },
   "enableWorkflows": false,
