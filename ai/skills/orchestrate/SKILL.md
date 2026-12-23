@@ -24,9 +24,9 @@ Communicate through **context pointers**: issue numbers, branch names, PR number
 - **One issue named:** that issue and its direct sub-issues, one level down: `gh api --paginate repos/{owner}/{repo}/issues/<n>/sub_issues --jq '.[] | "\(.repository_url) \(.number)"'`. Record those in another repo as skipped.
 - **Several named:** those issues.
 
-Fetch each candidate's state, assignees, labels, dependencies, body and comments. The **frontier** is every candidate that is open, unassigned, labelled `ready-for-agent`, has no open blocker, has no open PR, and has an agent brief. Record every other candidate as skipped, with its reason; they go in the final report.
+Fetch each candidate's state, assignees, labels, dependencies, body and comments. The **frontier** is every candidate that is open, unassigned, labelled `ready-for-agent`, has no open blocker, has no open PR, and has an agent brief whose work is in this repo (assume so unless it names another). Record every other candidate as skipped, with its reason; they go in the final report.
 
-An issue **has an open PR** when one closes it, or when one's branch is `<type>/<n>-<slug>`: GitHub doesn't link a PR to its issue when the base isn't the default branch. List them, whoever opened them:
+An issue **has an open PR** when one closes it, or when one's branch is `<type>/<n>-<slug>`: GitHub doesn't link a PR that says `Refs`, or whose base isn't the default branch. List them, whoever opened them:
 
 ```bash
 gh pr list --state open --limit 200 --json number,headRefName,closingIssuesReferences --jq '.[] | "#\(.number) \(.headRefName) closes \([.closingIssuesReferences[].number])"'
