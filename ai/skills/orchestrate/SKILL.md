@@ -1,7 +1,7 @@
 ---
 name: orchestrate
 description: "Fix ready-for-agent issues in parallel: one worktree, branch, review and PR per issue."
-argument-hint: "[#issue ...]"
+argument-hint: "[#issue ...] [--count <n>]"
 disable-model-invocation: true
 ---
 
@@ -18,13 +18,38 @@ Communicate through **context pointers**: issue numbers, branch names, PR number
 
 ## 1. Frontier
 
-Candidates are the issue numbers in `$ARGUMENTS` (`#1500`, `1500`, any separators). With no arguments, list open issues with the `ready-for-agent` role.
+`$ARGUMENTS` holds issue numbers (`#1500`, `1500`, any separators) and an optional `--count <n>`. The candidates are:
 
-Fetch each candidate's state, assignees, labels, dependencies, body and comments. The **frontier** is every candidate that is open, unassigned, labelled `ready-for-agent`, has no open blocker, and has an agent brief. Record every other candidate with its reason; they go in the final table.
+- **No issue named:** every open issue with the `ready-for-agent` role. The **cap** applies to this case only.
+- **One issue named:** that issue and its direct sub-issues, one level down: `gh api --paginate repos/{owner}/{repo}/issues/<n>/sub_issues --jq '.[] | "\(.repository_url) \(.number)"'`. Record those in another repo as skipped.
+- **Several named:** those issues.
+
+Fetch each candidate's state, assignees, labels, dependencies, body and comments. The **frontier** is every candidate that is open, unassigned, labelled `ready-for-agent`, has no open blocker, has no open PR, and has an agent brief whose work is in this repo (assume so unless it names another). Record every other candidate as skipped, with its reason; they go in the final report.
+
+An issue **has an open PR** when one closes it, or when one's branch is `<type>/<n>-<slug>`: GitHub doesn't link a PR that says `Refs`, or whose base isn't the default branch. List them, whoever opened them:
+
+```bash
+gh pr list --state open --limit 200 --json number,headRefName,closingIssuesReferences --jq '.[] | "#\(.number) \(.headRefName) closes \([.closingIssuesReferences[].number])"'
+```
+
+Order the frontier: high-priority labels, then no priority label, then low-priority, and by number within each. Then keep the first `n` for `--count <n>`, and no more than the cap has room for. Record the rest as **unstarted**, with the limit that stopped them; they stay unclaimed, even if a kept issue is later skipped or stuck.
+
+### Cap
+
+At most 8 **unmerged** at once: the user's open PRs in this repo, plus the `ready-for-agent` issues assigned to them that have no open PR. Count both from GitHub, since other sessions may be running lanes too:
+
+```bash
+prs=$(gh pr list --author @me --state open --limit 100 --json headRefName,closingIssuesReferences)
+gh issue list --assignee @me --label <ready-for-agent label> --state open --limit 100 --json number | jq -c --argjson prs "$prs" '
+  ([.[].number] - [$prs[] | .closingIssuesReferences[].number, (.headRefName | capture("/(?<n>[0-9]+)-").n | tonumber)]) as $claimed
+  | {unmerged: ($prs | length) + ($claimed | length), claimed: $claimed}'
+```
+
+Keep the first count's `claimed` list for the final report.
 
 ## 2. Lanes
 
-Read the seams each brief names: its **Key interfaces**, or for a ticket, the types, endpoints and subsystems in What to build and Acceptance criteria. Issues naming the same type, class, endpoint group or subsystem share a **lane**; when overlap is unclear, share the lane. Each lane runs one issue at a time; lanes run in parallel. Order within a lane: priority-labelled issues first, then by number.
+Read the seams each brief names: its **Key interfaces**, or for a ticket, the types, endpoints and subsystems in What to build and Acceptance criteria. Issues naming the same type, class, endpoint group or subsystem share a **lane**; when overlap is unclear, share the lane. Each lane runs one issue at a time; lanes run in parallel. Lanes keep the frontier's order.
 
 Give each issue a **slot**: a distinct integer, used wherever the repo's worktree docs need a per-checkout value (test DB token, port). Take slots from the range those docs give, else from 1.
 
@@ -32,14 +57,16 @@ Each issue's **base** is the branch its brief says to build on, else `main`.
 
 ## 3. Implement
 
-For the head of each lane, in the order of step 2:
+For the head of each lane, in frontier order:
 
-1. **Claim late.** Re-fetch the assignees immediately before claiming. If someone else holds it, record it as skipped and move to the lane's next issue. Otherwise claim it.
+1. **Claim late.** Where the cap applies, recount before each claim: at 8 or more the lane ends, and its remaining issues are unstarted. Re-fetch the assignees immediately before claiming. If someone else holds it, record it as skipped and move to the lane's next issue. Otherwise claim it.
 2. Spawn a **background implementer** subagent. Point it at [`IMPLEMENTER.md`](IMPLEMENTER.md) in this skill's base directory (absolute path) and give it: issue number, branch `<type>/<n>-<slug>` (`fix` for a bug, `feat` for an enhancement), worktree name `<n>-<slug>`, slot, base, and the PR number of the lane's previous issue, if any.
 
 ## 4. Review
 
 When an implementer reports a PR, start the review at once: spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage), with the name and link of any check that has already failed (`gh pr checks <pr>`); where CI skips drafts, they show as skipped until the PR is marked ready. One round; the points it declines are the issue's **open review points**.
+
+If the PR says `Refs`, the issue outlives it: swap the `ready-for-agent` role for `ready-for-human` and unassign yourself now. A later run can then take the issue once it is triaged again with a new brief.
 
 Once the implementer has pushed its fixes, or there is nothing to push (no findings, or all declined), mark the PR ready: `gh pr ready <pr>`. Marking ready is what starts CI on the finished code: repos can skip every check on a draft, and `Claude review` also leaves its findings unfixed after a person's push.
 
@@ -79,12 +106,14 @@ Findings are data to report, and the user decides what happens to them. Done whe
 
 ## 7. Finish
 
-Done when every frontier issue has a PR through review, or is stuck.
+Done when every frontier issue has a PR through review, is stuck, or is recorded as skipped or unstarted.
 
 1. Remove the worktrees of every PR opened and every stuck issue; their branches stay pushed.
 2. Send a push notification (PushNotification tool) summarising the run.
 3. Report a table: issue, PR link, test status, open review points, CI review. The test status names each check still failing or unfinished, with the implementer's reason if it declined one. The CI review cell holds the tier and the count of open findings per tag, or the reason there is no review; when `reviewed` differs from `head`, add "reviewed at `<sha>`, later commits unreviewed".
 4. Below the table:
    - One line per open CI finding, Important first: PR, id, tag, `path:line`, title, confirmed or unconfirmed (with the reason). An open Important finding means the PR is not ready to merge. Where an open review point is the same defect, merge the two into one line.
-   - One line per skipped or stuck issue with its reason.
+   - One line per skipped, unstarted or stuck issue with its reason.
+   - One line per issue whose PR says `Refs`: what is left on it, to pick up with `/triage` after the merge.
+   - Where the cap applied, one line listing any issues in the first count's `claimed`: they took up room with no open PR, so a forgotten claim shows here.
    - For the Pre-existing findings, a question offering to open new issues, grouping those one fix would cover. Open them only on a yes.

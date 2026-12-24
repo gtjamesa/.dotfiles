@@ -34,9 +34,11 @@ Done when every acceptance criterion is met by a passing test or deliberately de
 
 ## 4. PR
 
-Push and open a draft PR against `<base>`, writing the body with the `pr` skill. It includes `Closes #<n>` and states which acceptance criteria are met and which are deferred, with reasons. Leave it unmerged and in draft; the orchestrator marks it ready.
+Push and open a draft PR against `<base>`, writing the body with the `pr` skill. It includes `Closes #<n>`, or `Refs #<n>` when the brief leaves the issue open after this work, and states which acceptance criteria are met and which are deferred, with reasons. Leave it unmerged and in draft; the orchestrator marks it ready.
 
-Report to the orchestrator as soon as the PR is open: PR link, the test command and its result, deferred criteria. CI is the orchestrator's to watch, and may skip the draft altogether, so send this and every later report without waiting for it.
+A PR has **deployment steps** when someone must do something by hand on production for it: run a command, set a secret or config value. Steps the deploy runs itself don't count. List them in the body under `## Deployment steps`, with the exact commands and whether each comes before or after the deploy, and label the PR with the `ready-for-human` role. Do the same if a later fix adds one.
+
+Report to the orchestrator as soon as the PR is open: PR link, the test command and its result, deferred criteria, and for a `Refs` PR what is left on the issue. CI is the orchestrator's to watch, and may skip the draft altogether, so send this and every later report without waiting for it.
 
 When the orchestrator sends review findings or failed checks, pull first, since CI can push its own fix commits. Fix the high-value findings, the hard violations and the failures your change caused, all in one push, and report which you declined and why.
 
