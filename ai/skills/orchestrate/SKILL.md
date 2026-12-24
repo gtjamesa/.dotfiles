@@ -66,6 +66,8 @@ For the head of each lane, in frontier order:
 
 When an implementer reports a PR, start the review at once: spawn a fresh subagent to run the Skill tool with `code-review` in that worktree, with fixed point `origin/<base>`. Send the findings to the implementer (SendMessage), with the name and link of any check that has already failed (`gh pr checks <pr>`); where CI skips drafts, they show as skipped until the PR is marked ready. One round; the points it declines are the issue's **open review points**.
 
+If the PR says `Refs`, the issue outlives it: swap the `ready-for-agent` role for `ready-for-human` and unassign yourself now. A later run can then take the issue once it is triaged again with a new brief.
+
 Once the implementer has pushed its fixes, or there is nothing to push (no findings, or all declined), mark the PR ready: `gh pr ready <pr>`. Marking ready is what starts CI on the finished code: repos can skip every check on a draft, and `Claude review` also leaves its findings unfixed after a person's push.
 
 Then start the lane's next issue at step 3.
@@ -112,5 +114,6 @@ Done when every frontier issue has a PR through review, is stuck, or is recorded
 4. Below the table:
    - One line per open CI finding, Important first: PR, id, tag, `path:line`, title, confirmed or unconfirmed (with the reason). An open Important finding means the PR is not ready to merge. Where an open review point is the same defect, merge the two into one line.
    - One line per skipped, unstarted or stuck issue with its reason.
+   - One line per issue whose PR says `Refs`: what is left on it, to pick up with `/triage` after the merge.
    - Where the cap applied, one line listing any issues in the first count's `claimed`: they took up room with no open PR, so a forgotten claim shows here.
    - For the Pre-existing findings, a question offering to open new issues, grouping those one fix would cover. Open them only on a yes.
